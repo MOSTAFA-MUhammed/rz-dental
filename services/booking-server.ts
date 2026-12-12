@@ -228,6 +228,7 @@ export async function createBooking(payload: BookingPayload): Promise<BookingRes
       originalPrice: item.originalPrice,
       price: item.price,
       quantity: item.quantity,
+      size: item.size,
       warranty: item.warranty,
     })),
     paymentMethod: payload.paymentMethod,

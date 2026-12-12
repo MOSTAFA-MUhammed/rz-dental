@@ -5,10 +5,16 @@ import path from "node:path";
 
 import ExcelJS from "exceljs";
 
+import {
+  getLegacyCategoryPaths,
+  getTabCategoryPath,
+  type CategoryRoute,
+} from "@/lib/product-categories";
 import type { Product } from "@/types";
 
 const DEFAULT_SHEET_ID = "1yW8veicvPfHoByYHMx8NuRI9DSQYB7DyafuaLU-Xa6k";
 const DEFAULT_SHEET_NAME = "Sheet1";
+const SUBCATEGORIES_TAB = "subcategories";
 
 type GoogleSheetCell = {
   f?: string;
@@ -21,10 +27,24 @@ type GoogleSheetTable = {
 };
 
 type GoogleSheetResponse = {
+  status?: string;
   table?: GoogleSheetTable;
 };
 
 type ParsedSheetRow = Record<string, string>;
+type ProductCatalog = {
+  products: Product[];
+  categoryPaths: string[][];
+};
+
+type ProductEntry = {
+  product: Product;
+  rowNumber: number;
+  tab: string;
+  explicitId: boolean;
+  legacy: boolean;
+};
+
 type ProductImageAsset = {
   buffer: Buffer;
   contentType: string;
@@ -132,28 +152,35 @@ function getContentTypeFromExtension(extension: string | undefined) {
   }
 }
 
-function stringifyExcelCell(value: ExcelJS.CellValue | undefined) {
+function stringifyExcelCell(value: ExcelJS.CellValue | undefined, useHyperlink = false) {
   if (value == null) {
     return "";
   }
 
-  if (typeof value === "object" && "text" in value && typeof value.text === "string") {
-    return value.text;
+  if (typeof value === "object") {
+    if ("hyperlink" in value) return useHyperlink ? value.hyperlink : value.text;
+    if ("richText" in value) return value.richText.map((part) => part.text).join("");
+    if ("result" in value) return stringifyExcelCell(value.result);
+    if ("formula" in value || "sharedFormula" in value || "error" in value) return "";
   }
 
   return String(value);
 }
 
 function parseGoogleSheetRows(payload: string) {
-  const match = payload.match(/setResponse\(([\s\S]+)\);?$/);
+  const match = payload.trim().match(/setResponse\(([\s\S]+)\);?$/);
 
   if (!match?.[1]) {
     throw new Error("Invalid Google Sheets response format.");
   }
 
   const parsed = JSON.parse(match[1]) as GoogleSheetResponse;
-  const cols = parsed.table?.cols ?? [];
-  const rows = parsed.table?.rows ?? [];
+  if (parsed.status === "error" || !parsed.table) {
+    throw new Error("Google Sheets did not return a product table.");
+  }
+
+  const cols = parsed.table.cols ?? [];
+  const rows = parsed.table.rows ?? [];
 
   return rows.map((row) => {
     const record: ParsedSheetRow = {};
@@ -168,17 +195,26 @@ function parseGoogleSheetRows(payload: string) {
   });
 }
 
-function mapSheetRowToProduct(row: ParsedSheetRow): Product | null {
+function mapSheetRowToProduct(
+  row: ParsedSheetRow,
+  tab?: string,
+  routes: CategoryRoute[] = [],
+): Product | null {
   const name = row.name?.trim();
 
   if (!name) {
     return null;
   }
 
-  const id = row.id?.trim() || toSlug(name);
+  const id = row.id?.trim() || toSlug(name) || name;
   const description = row.description || row.descrption || "No description available yet.";
-  const category = row.category?.trim() || "Dental Products";
-  const categoryTags = parseCategoryTags(category);
+  const tabPath = tab ? getTabCategoryPath(tab, row) : [];
+  const legacyCategory = row.category?.trim();
+  const category = tabPath.join(" / ") || legacyCategory || "Dental Products";
+  const legacyTags = legacyCategory ? parseCategoryTags(legacyCategory) : [];
+  const categoryTags = legacyTags.length ? legacyTags : tabPath.length ? tabPath : [category];
+  const categoryPaths = getLegacyCategoryPaths(legacyTags, routes);
+  if (tabPath.length) categoryPaths.push(tabPath);
   const brand = row.brand?.trim() || undefined;
   const image = normalizeImagePath(row.image || "");
   const { originalPrice, price } = resolvePrice(row.price || "", row.offer_price || "");
@@ -187,7 +223,8 @@ function mapSheetRowToProduct(row: ParsedSheetRow): Product | null {
 
   return {
     brand,
-    category,
+    category: legacyCategory || category,
+    categoryPaths: categoryPaths.length ? categoryPaths : [[category]],
     categoryTags,
     description,
     id,
@@ -196,8 +233,56 @@ function mapSheetRowToProduct(row: ParsedSheetRow): Product | null {
     name,
     originalPrice,
     price,
+    size: row.size?.trim() || undefined,
     warranty,
   };
+}
+
+function readWorksheetRows(worksheet: ExcelJS.Worksheet, requiredHeaders: string[] = []) {
+  const headerRow = worksheet.getRow(1);
+  const columnMap = new Map<number, string>();
+
+  headerRow.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
+    const rawLabel = stringifyExcelCell(cell.value).trim() || `column_${columnNumber}`;
+    const normalizedLabel = rawLabel.toLowerCase().replace(/\s+/g, "_");
+    columnMap.set(columnNumber, normalizedLabel);
+  });
+
+  const headers = [...columnMap.values()];
+  if (!requiredHeaders.every((header) => headers.includes(header))) {
+    return null;
+  }
+
+  const rows: { record: ParsedSheetRow; rowNumber: number }[] = [];
+
+  worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (rowNumber === 1) return;
+
+    const record: ParsedSheetRow = {};
+
+    row.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
+      const label = columnMap.get(columnNumber) || `column_${columnNumber}`;
+      record[label] = stringifyExcelCell(cell.value, label === "image").trim();
+    });
+
+    rows.push({ record, rowNumber });
+  });
+
+  return rows;
+}
+
+function readWorksheetProducts(worksheet: ExcelJS.Worksheet, tab?: string, routes: CategoryRoute[] = []): ProductEntry[] {
+  const headers = tab ? ["name", "price"] : [];
+  return (readWorksheetRows(worksheet, headers) ?? []).flatMap(({ record, rowNumber }) => {
+    const product = mapSheetRowToProduct(record, tab, routes);
+    return product ? [{
+      product,
+      rowNumber,
+      tab: worksheet.name,
+      explicitId: Boolean(record.id),
+      legacy: Boolean(record.category),
+    }] : [];
+  });
 }
 
 async function loadProductsFromExcel(): Promise<{
@@ -220,15 +305,6 @@ async function loadProductsFromExcel(): Promise<{
   if (!worksheet) {
     return { images: new Map(), products: [] };
   }
-
-  const headerRow = worksheet.getRow(1);
-  const columnMap = new Map<number, string>();
-
-  headerRow.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
-    const rawLabel = stringifyExcelCell(cell.value).trim() || `column_${columnNumber}`;
-    const normalizedLabel = rawLabel.toLowerCase().replace(/\s+/g, "_");
-    columnMap.set(columnNumber, normalizedLabel);
-  });
 
   const mediaEntries = ((workbook.model as unknown as { media?: Array<{
     buffer?: Buffer;
@@ -266,24 +342,7 @@ async function loadProductsFromExcel(): Promise<{
   const images = new Map<string, ProductImageAsset>();
   const products: Product[] = [];
 
-  worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-    if (rowNumber === 1) {
-      return;
-    }
-
-    const record: ParsedSheetRow = {};
-
-    row.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
-      const label = columnMap.get(columnNumber) || `column_${columnNumber}`;
-      record[label] = stringifyExcelCell(cell.value).trim();
-    });
-
-    const product = mapSheetRowToProduct(record);
-
-    if (!product) {
-      return;
-    }
-
+  for (const { product, rowNumber } of readWorksheetProducts(worksheet)) {
     const imageAsset = rowImages.get(rowNumber);
 
     if (imageAsset) {
@@ -292,29 +351,31 @@ async function loadProductsFromExcel(): Promise<{
     }
 
     products.push(product);
-  });
+  }
 
   return { images, products };
 }
 
-export async function getProducts() {
-  const excelCatalog = await loadProductsFromExcel();
-
-  if (excelCatalog && excelCatalog.products.length > 0) {
-    return excelCatalog.products;
-  }
-
+export async function getProductCatalog(): Promise<ProductCatalog> {
   const spreadsheetId = process.env.GOOGLE_SHEETS_PRODUCTS_ID || DEFAULT_SHEET_ID;
   const sheetName = process.env.GOOGLE_SHEETS_PRODUCTS_SHEET || DEFAULT_SHEET_NAME;
+  const spreadsheetUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}`;
+
+  try {
+    return await loadGoogleWorkbook(spreadsheetUrl);
+  } catch (error) {
+    console.error("Google Sheets workbook export failed. Trying the existing product tab.", error);
+  }
 
   const params = new URLSearchParams({
     sheet: sheetName,
     tqx: "out:json",
+    headers: "1",
   });
 
   try {
     const response = await fetch(
-      `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?${params.toString()}`,
+      `${spreadsheetUrl}/gviz/tq?${params}`,
       {
         next: { revalidate: 300 },
       },
@@ -327,13 +388,100 @@ export async function getProducts() {
     const payload = await response.text();
     const rows = parseGoogleSheetRows(payload);
 
-    return rows
-      .map(mapSheetRowToProduct)
+    const products = rows
+      .map((row) => mapSheetRowToProduct(row, sheetName))
       .filter((product): product is Product => product !== null);
+    return { products, categoryPaths: [[sheetName]] };
   } catch (error) {
-    console.error("Falling back to empty product list because Google Sheets fetch failed.", error);
-    return [];
+    console.error("Google Sheets product tab failed. Trying the local Excel catalog.", error);
   }
+
+  const excelCatalog = await loadProductsFromExcel();
+  const products = excelCatalog?.products ?? [];
+  return { products, categoryPaths: products.flatMap((product) => product.categoryPaths ?? []) };
+}
+
+export async function getProducts() {
+  const catalog = await getProductCatalog();
+  return catalog.products;
+}
+
+function mergeCatalogProducts(entries: ProductEntry[]) {
+  const reservedIds = new Set(entries.map(({ product }) => product.id));
+  const byId = new Map<string, ProductEntry>();
+  const copies = new Map<string, string>();
+
+  for (const entry of entries) {
+    const { product, tab, rowNumber } = entry;
+    const identity = entry.explicitId
+      ? JSON.stringify([product.id, product.name.toLowerCase(), product.size?.toLowerCase()])
+      : undefined;
+    const existingId = identity ? copies.get(identity) : undefined;
+    const existing = existingId ? byId.get(existingId) : undefined;
+
+    if (existing) {
+      const preferred = entry.legacy ? existing : entry;
+      const categoryPaths = [...new Map(
+        [...(existing.product.categoryPaths ?? []), ...(product.categoryPaths ?? [])]
+          .map((path) => [JSON.stringify(path), path]),
+      ).values()];
+      byId.set(existing.product.id, {
+        ...preferred,
+        product: { ...preferred.product, id: existing.product.id, categoryPaths },
+      });
+      continue;
+    }
+
+    if (byId.has(product.id)) {
+      const baseId = `${tab}:${product.id}`;
+      let uniqueId = baseId;
+      let suffix = rowNumber;
+
+      while (reservedIds.has(uniqueId) || byId.has(uniqueId)) {
+        uniqueId = `${baseId}:${suffix++}`;
+      }
+
+      product.id = uniqueId;
+    }
+
+    if (identity) copies.set(identity, product.id);
+    byId.set(product.id, entry);
+  }
+
+  return [...byId.values()].map(({ product }) => product);
+}
+
+async function loadGoogleWorkbook(spreadsheetUrl: string): Promise<ProductCatalog> {
+  const response = await fetch(`${spreadsheetUrl}/export?format=xlsx`, {
+    next: { revalidate: 300 },
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to export Google Sheets workbook: ${response.status}`);
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await response.arrayBuffer());
+
+  const configuration = workbook.worksheets.find((sheet) => sheet.name.toLowerCase() === SUBCATEGORIES_TAB);
+  const visibleTabs = workbook.worksheets.filter((sheet) => sheet.state === "visible" && sheet !== configuration);
+  const visibleNames = new Map(visibleTabs.map((sheet) => [sheet.name.toLowerCase(), sheet.name]));
+  const layoutRows = configuration ? readWorksheetRows(configuration, ["category", "subcategory"]) : null;
+  const routes = layoutRows?.flatMap(({ record }) => {
+    const category = visibleNames.get(record.category?.toLowerCase());
+    if (!category) return [];
+
+    return [{
+      path: getTabCategoryPath(category, record),
+      legacyTags: record.legacy_tags?.toLowerCase().split("|").map((tag) => tag.trim()).filter(Boolean) ?? [],
+    }];
+  }) ?? [];
+  const entries = visibleTabs.flatMap((sheet) => readWorksheetProducts(sheet, sheet.name, routes));
+
+  return {
+    products: mergeCatalogProducts(entries),
+    categoryPaths: [...routes.map(({ path }) => path), ...visibleTabs.map((sheet) => [sheet.name])],
+  };
 }
 
 export async function getFeaturedProducts() {

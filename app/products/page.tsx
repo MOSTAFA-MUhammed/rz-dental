@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 
 import { ProductsPage } from "@/components/products-page";
-import { getProducts } from "@/lib/products";
+import { getProductCatalog } from "@/lib/products";
 
 export const metadata = {
   title: "Products | RZ Dental",
@@ -9,11 +9,11 @@ export const metadata = {
 };
 
 export default async function Page() {
-  const products = await getProducts();
+  const { products, categoryPaths } = await getProductCatalog();
 
   return (
     <Suspense fallback={null}>
-      <ProductsPage initialProducts={products} />
+      <ProductsPage initialProducts={products} categoryPaths={categoryPaths} />
     </Suspense>
   );
 }

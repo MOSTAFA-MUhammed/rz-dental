@@ -132,6 +132,9 @@ export function ProductCard({
           </p> */}
 
           <div className="flex-1">
+            {product.size ? (
+              <p className="mb-1 text-xs font-semibold text-slate-700 sm:text-sm">Size: {product.size}</p>
+            ) : null}
             <p
               className={`text-xs leading-5 text-slate-600 sm:text-sm sm:leading-7 ${
                 expanded ? "" : "line-clamp-2"
@@ -243,6 +246,12 @@ export function ProductCard({
               <p className="text-xs uppercase tracking-[0.24em] text-[#9a7438]">Warranty</p>
               <p className="mt-2 text-sm text-slate-700">{product.warranty || "Not specified"}</p>
             </div>
+            {product.size ? (
+              <div>
+                <p className="text-xs uppercase tracking-[0.24em] text-[#9a7438]">Size</p>
+                <p className="mt-2 text-sm text-slate-700">{product.size}</p>
+              </div>
+            ) : null}
           </div>
 
           <div>

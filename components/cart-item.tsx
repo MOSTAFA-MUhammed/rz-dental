@@ -29,6 +29,7 @@ export function CartItem({ item }: CartItemProps) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-xl font-bold text-slate-950">{item.name}</h3>
+            {item.size ? <p className="mt-1 text-sm font-semibold text-slate-700">Size: {item.size}</p> : null}
             <p className="mt-1 text-sm leading-7 text-slate-600">
               {item.description}
             </p>

@@ -1,5 +1,6 @@
 export type Product = {
   category: string;
+  categoryPaths?: string[][];
   categoryTags: string[];
   description: string;
   brand?: string;
@@ -9,6 +10,7 @@ export type Product = {
   name: string;
   originalPrice?: number;
   price: number;
+  size?: string;
   warranty?: string;
 };
 

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
@@ -10,67 +9,91 @@ import { useProducts } from "@/hooks/use-products";
 import type { Product } from "@/types";
 
 import {
-  ChevronsLeft,
-  ChevronLeft,
+  ArrowLeft,
   ChevronRight,
+  ChevronsLeft,
   ChevronsRight,
+  Drill,
+  FlaskConical,
+  GraduationCap,
+  HeartPlus,
+  Layers3,
+  Microscope,
+  Package,
+  Stethoscope,
+  Wrench,
+  type LucideIcon,
 } from "lucide-react";
 
 type ProductsPageProps = {
+  categoryPaths: string[][];
   initialProducts: Product[];
 };
 
 const PRODUCTS_PER_PAGE = 12;
-const CATEGORY_ORDER = [
-  "Consumbles",
-  "Equipments",
-  "Instruments",
-  "Diagnosis",
-  "Restorative",
-  "Endodontics",
-  "Perio & surgery",
-  "Prosthetics",
-  "Orthodontics",
-  "Laboratories",
-  "Micro motors",
-  "Contra & adaptor",
-  "Burs",
-  "Endo motor & apex",
-  "Amlgamator",
-  "Light cures",
-  "Loupe",
-  "Units & autoclaves & compressors",
-  "Dummy head and cast",
-  "Level 1",
-  "Level 2",
-  "Level 3",
-  "Level 4",
-  "Level 5",
-  "Oil and accessories",
-  "Services and spare parts",
-  "Dental products",
-  "Others",
-] as const;
+const categoryIcons: Record<string, LucideIcon> = {
+  Clinical: Stethoscope,
+  Consumables: Package,
+  Equipment: Microscope,
+  "Hand Pieces Burs Stones": Drill,
+  Laboratory: FlaskConical,
+  "Services and Spare Parts": Wrench,
+  Students: GraduationCap,
+  "Oral Care System": HeartPlus,
+};
 
-const categoryOrderIndex = new Map(
-  CATEGORY_ORDER.map((category, index) => [category.toLowerCase(), index]),
-);
+function CategoryTile({ name, icon: Icon, onClick }: {
+  name: string;
+  icon?: LucideIcon;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`group flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border border-[#e9dcc7] bg-white/85 text-left text-sm leading-snug font-semibold text-[#332719] transition hover:border-[#b58a51] hover:bg-[#fff9ee] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8c642e] sm:gap-3 ${
+        Icon ? "min-h-[4.75rem] p-2.5 sm:px-3.5 sm:py-3" : "min-h-11 px-3 py-2.5"
+      }`}
+    >
+      {Icon ? (
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#f5ebd9] text-[#835f32] sm:size-10">
+          <Icon className="size-4 sm:size-5" aria-hidden="true" />
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1 wrap-break-word">{name}</span>
+      <ChevronRight className="size-3.5 shrink-0 text-[#79562a] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+    </button>
+  );
+}
 
-export function ProductsPage({ initialProducts }: ProductsPageProps) {
+function matchesCategory(path: string[], selection: string[]) {
+  return selection.every((name, level) => name.toLowerCase() === path[level]?.toLowerCase());
+}
+
+function getProductCategories(product: Product) {
+  return product.categoryPaths ?? product.categoryTags.map((tag) => [tag]);
+}
+
+function matchesSearch(product: Product, query: string) {
+  return [product.name, product.description, product.category, product.brand, product.size]
+    .join(" ")
+    .toLowerCase()
+    .includes(query);
+}
+
+export function ProductsPage({ categoryPaths, initialProducts }: ProductsPageProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [query, setQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [categorySelection, setCategorySelection] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
   const [isSearchMenuOpen, setIsSearchMenuOpen] = useState(false);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(0);
-  const [categorySearchQuery, setCategorySearchQuery] = useState("");
   const targetProductId = searchParams.get("product") ?? "";
   const deferredQuery = useDeferredValue(query);
   const { isLoading, products } = useProducts(initialProducts);
-  const categoryMenuRef = useRef<HTMLDivElement | null>(null);
   const productsTopRef = useRef<HTMLDivElement | null>(null);
+  const categoryHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   const scrollToProductsTop = () => {
     window.requestAnimationFrame(() => {
@@ -101,12 +124,9 @@ export function ProductsPage({ initialProducts }: ProductsPageProps) {
     scrollToProductsTop();
   };
 
-  const showAllProducts = () => {
-    clearProductTarget();
+  const returnToCategories = () => {
     setQuery("");
-    setIsSearchMenuOpen(false);
-    setActiveSuggestionIndex(0);
-    setCurrentPage(1);
+    selectCategory([]);
   };
 
   const goToPage = (page: number) => {
@@ -115,69 +135,43 @@ export function ProductsPage({ initialProducts }: ProductsPageProps) {
     scrollToProductsTop();
   };
 
-  const categoryOptions = useMemo(() => {
-    const seen = new Set<string>();
+  const allCategoryPaths = useMemo(() => {
+    const tabNames = new Set(categoryPaths.map(([category]) => category.toLowerCase()));
+    return [
+      ...categoryPaths,
+      ...products.flatMap(getProductCategories).filter((path) => tabNames.has(path[0]?.toLowerCase())),
+    ];
+  }, [categoryPaths, products]);
 
-    return products
-      .flatMap((product) => product.categoryTags)
-      .filter((tag) => {
-        const normalized = tag.toLowerCase();
-
-        if (seen.has(normalized)) {
-          return false;
-        }
-
-        seen.add(normalized);
-        return true;
-      })
-      .sort((left, right) => {
-        const leftIndex = categoryOrderIndex.get(left.toLowerCase());
-        const rightIndex = categoryOrderIndex.get(right.toLowerCase());
-
-        if (leftIndex != null && rightIndex != null) {
-          return leftIndex - rightIndex;
-        }
-
-        if (leftIndex != null) {
-          return -1;
-        }
-
-        if (rightIndex != null) {
-          return 1;
-        }
-
-        return left.localeCompare(right);
-      });
-  }, [products]);
-
-  const filteredCategoryOptions = useMemo(() => {
-    const normalizedCategorySearch = categorySearchQuery.trim().toLowerCase();
-
-    if (!normalizedCategorySearch) {
-      return categoryOptions;
+  const categoryOptions = new Map<string, string>();
+  const categoryDepth = categorySelection.length;
+  for (const path of allCategoryPaths) {
+    const name = path[categoryDepth];
+    if (name && matchesCategory(path, categorySelection) && !categoryOptions.has(name.toLowerCase())) {
+      categoryOptions.set(name.toLowerCase(), name);
     }
+  }
 
-    return categoryOptions.filter((category) =>
-      category.toLowerCase().includes(normalizedCategorySearch),
-    );
-  }, [categoryOptions, categorySearchQuery]);
+  const selectCategory = (path: string[]) => {
+    clearProductTarget();
+    setCategorySelection(path);
+    setIsSearchMenuOpen(false);
+    setActiveSuggestionIndex(0);
+    setCurrentPage(1);
+    window.requestAnimationFrame(() => categoryHeadingRef.current?.focus());
+  };
+
+  const categoryProducts = useMemo(() => products.filter((product) =>
+    getProductCategories(product).some((path) => matchesCategory(path, categorySelection)),
+  ), [categorySelection, products]);
 
   const suggestedProducts = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
 
-    if (!normalizedQuery) {
-      return [];
-    }
-
-    return products
-      .filter((product) =>
-        [product.name, product.description, product.category, ...(product.brand ? [product.brand] : [])]
-          .join(" ")
-          .toLowerCase()
-          .includes(normalizedQuery),
-      )
-      .slice(0, 6);
-  }, [products, query]);
+    return normalizedQuery
+      ? categoryProducts.filter((product) => matchesSearch(product, normalizedQuery)).slice(0, 6)
+      : [];
+  }, [categoryProducts, query]);
 
   const filteredProducts = useMemo(() => {
     if (targetProductId) {
@@ -185,74 +179,17 @@ export function ProductsPage({ initialProducts }: ProductsPageProps) {
     }
 
     const normalizedQuery = deferredQuery.trim().toLowerCase();
-
-    return products.filter((product) => {
-      const matchesQuery =
-        !normalizedQuery ||
-        [product.name, product.description, product.category, ...(product.brand ? [product.brand] : [])]
-          .join(" ")
-          .toLowerCase()
-          .includes(normalizedQuery);
-
-      const matchesCategory =
-        Boolean(normalizedQuery) ||
-        selectedCategory === "all" ||
-        product.categoryTags.some(
-          (tag) => tag.toLowerCase() === selectedCategory.toLowerCase(),
-        );
-
-      return matchesQuery && matchesCategory;
-    });
-  }, [deferredQuery, products, selectedCategory, targetProductId]);
-
-  const targetProductPage = useMemo(() => {
-    if (!targetProductId || products.length === 0) {
-      return null;
-    }
-
-    const productIndex = products.findIndex((product) => product.id === targetProductId);
-
-    if (productIndex === -1) {
-      return null;
-    }
-
-    return Math.floor(productIndex / PRODUCTS_PER_PAGE) + 1;
-  }, [products, targetProductId]);
+    return categoryProducts.filter((product) => matchesSearch(product, normalizedQuery));
+  }, [categoryProducts, deferredQuery, products, targetProductId]);
 
   const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PRODUCTS_PER_PAGE));
-  const resolvedPage = targetProductPage ?? currentPage;
+  const resolvedPage = targetProductId ? 1 : currentPage;
   const safePage = Math.min(resolvedPage, totalPages);
 
   const paginatedProducts = useMemo(() => {
     const startIndex = (safePage - 1) * PRODUCTS_PER_PAGE;
     return filteredProducts.slice(startIndex, startIndex + PRODUCTS_PER_PAGE);
   }, [filteredProducts, safePage]);
-
-  useEffect(() => {
-    if (!isCategoryMenuOpen) {
-      return;
-    }
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!categoryMenuRef.current?.contains(event.target as Node)) {
-        setIsCategoryMenuOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsCategoryMenuOpen(false);
-      }
-    };
-
-    window.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      window.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isCategoryMenuOpen]);
 
   useEffect(() => {
     if (!targetProductId || isLoading) {
@@ -269,9 +206,7 @@ export function ProductsPage({ initialProducts }: ProductsPageProps) {
     let attempts = 0;
 
     const scrollToTargetProduct = () => {
-      const element = document.querySelector<HTMLElement>(
-        `[data-product-id="${targetProductId}"]`,
-      );
+      const element = document.getElementById("product-" + targetProductId);
 
       if (element) {
         element.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -296,11 +231,8 @@ export function ProductsPage({ initialProducts }: ProductsPageProps) {
     };
   }, [products, safePage, isLoading, targetProductId]);
 
-  const selectedCategoryLabel =
-    selectedCategory === "all"
-      ? "All Categories"
-      : categoryOptions.find((category) => category === selectedCategory) ?? selectedCategory;
   const hasActiveSearch = query.trim().length > 0;
+  const showProducts = categoryDepth > 0 || Boolean(deferredQuery.trim() || targetProductId);
   const shouldShowSearchMenu = isSearchMenuOpen && hasActiveSearch;
   const clampedActiveSuggestionIndex = Math.min(
     activeSuggestionIndex,
@@ -415,125 +347,43 @@ export function ProductsPage({ initialProducts }: ProductsPageProps) {
         </form>
       </div>
 
-      {!isLoading && categoryOptions.length > 0 ? (
-        <div className="mb-8 space-y-4">
-          <div className="block sm:hidden" ref={categoryMenuRef}>
-            <span className="mb-2 block text-xs font-semibold uppercase tracking-[0.24em] text-[#9a7438]">
-              Category
-            </span>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setCategorySearchQuery("");
-                  setIsCategoryMenuOpen((open) => !open);
-                }}
-                className="flex w-full items-center justify-between rounded-[1.5rem] border border-[#ead8ba]/80 bg-white/90 px-4 py-4 text-left shadow-[0_16px_50px_rgba(110,78,28,0.08)] backdrop-blur-xl transition hover:border-[#d3b37c]"
-                aria-expanded={isCategoryMenuOpen}
-                aria-haspopup="menu"
-              >
-                <div>
-                  <p className="text-xs uppercase tracking-[0.2em] text-[#b28a4f]">
-                    Filter
-                  </p>
-                  <p className="mt-1 text-base font-semibold text-slate-900">
-                    {selectedCategoryLabel}
-                  </p>
-                </div>
-                <span
-                  className={`text-lg text-[#8f6b37] transition ${isCategoryMenuOpen ? "rotate-180" : ""}`}
-                  aria-hidden="true"
-                >
-                  ▾
-                </span>
-              </button>
-
-              {isCategoryMenuOpen ? (
-                <div className="absolute left-0 right-0 top-[calc(100%+0.75rem)] z-20 overflow-hidden rounded-[1.6rem] border border-[#ead8ba] bg-[linear-gradient(180deg,#fffdf8_0%,#fff8ef_100%)] p-2 shadow-[0_24px_70px_rgba(78,52,16,0.18)]">
-                  <div className="mb-2 px-1">
-                    <input
-                      type="search"
-                      value={categorySearchQuery}
-                      onChange={(event) => setCategorySearchQuery(event.target.value)}
-                      placeholder="Search category"
-                      className="w-full rounded-[1rem] border border-[#ead8ba]/80 bg-white/90 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-[#b98a46]"
-                    />
-                  </div>
-
-                  <div className="max-h-80 space-y-1 overflow-y-auto pr-1">
-                    {["all", ...filteredCategoryOptions].map((category) => {
-                      const isAll = category === "all";
-                      const isSelected = selectedCategory === category;
-
-                      return (
-                        <button
-                          key={category}
-                          type="button"
-                          onClick={() => {
-                            clearProductTarget();
-                            setSelectedCategory(category);
-                            setCurrentPage(1);
-                            setIsCategoryMenuOpen(false);
-                          }}
-                          className={`flex w-full items-center justify-between rounded-[1.1rem] px-4 py-3 text-left text-sm font-medium transition ${
-                            isSelected
-                              ? "bg-[linear-gradient(135deg,#c79b58_0%,#a07233_48%,#6a4a20_100%)] text-white shadow-[0_12px_30px_rgba(122,91,44,0.22)]"
-                              : "text-slate-700 hover:bg-white hover:text-slate-950"
-                          }`}
-                          role="menuitem"
-                        >
-                          <span>{isAll ? "All Categories" : category}</span>
-                          <span
-                            className={`text-xs ${isSelected ? "opacity-100" : "opacity-0"}`}
-                            aria-hidden="true"
-                          >
-                            ●
-                          </span>
-                        </button>
-                      );
-                    })}
-
-                    {filteredCategoryOptions.length === 0 ? (
-                      <div className="rounded-[1.1rem] px-4 py-3 text-sm text-slate-500">
-                        No category found.
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="hidden flex-wrap gap-3 sm:flex">
-            <Button
-              variant={selectedCategory === "all" ? "primary" : "secondary"}
-              onClick={() => {
-                clearProductTarget();
-                setSelectedCategory("all");
-                setCurrentPage(1);
-              }}
+      <section aria-labelledby="product-categories-heading" className="mb-7 rounded-[1.5rem] border border-white/90 bg-[#fffcf6]/80 p-3.5 shadow-[0_12px_35px_#79562a0d] sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h2
+            id="product-categories-heading"
+            ref={categoryHeadingRef}
+            tabIndex={-1}
+            className="scroll-mt-24 rounded-sm text-lg font-bold tracking-tight text-[#382919] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#8c642e] sm:text-xl"
+          >
+            {categoryDepth ? categorySelection.at(-1) : "Categories"}
+          </h2>
+          {categoryDepth > 0 ? (
+            <button
+              type="button"
+              onClick={() => selectCategory(categorySelection.slice(0, -1))}
+              className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm font-semibold text-[#765427] transition hover:bg-[#f6eddf] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8c642e]"
             >
-              All Categories
-            </Button>
-            {categoryOptions.map((category) => (
-              <Button
-                key={category}
-                variant={selectedCategory === category ? "primary" : "secondary"}
-                onClick={() => {
-                  clearProductTarget();
-                  setSelectedCategory(category);
-                  setCurrentPage(1);
-                }}
-                className="capitalize"
-              >
-                {category}
-              </Button>
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              Back to {categorySelection.at(-2) ?? "categories"}
+            </button>
+          ) : null}
+        </div>
+
+        {categoryOptions.size > 0 ? (
+          <div className="mt-3.5 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+            {[...categoryOptions.values()].map((name) => (
+              <CategoryTile
+                key={name}
+                name={name}
+                icon={categoryDepth === 0 ? (Object.hasOwn(categoryIcons, name) ? categoryIcons[name] : Layers3) : undefined}
+                onClick={() => selectCategory([...categorySelection, name])}
+              />
             ))}
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </section>
 
-      {isLoading ? (
+      {showProducts && (isLoading ? (
         <div className="grid grid-cols-2 gap-3 sm:gap-6 xl:grid-cols-3">
           {Array.from({ length: PRODUCTS_PER_PAGE }, (_, index) => (
             <div
@@ -556,11 +406,7 @@ export function ProductsPage({ initialProducts }: ProductsPageProps) {
               <p>
                 {targetProductId
                   ? "Selected product"
-                  : hasActiveSearch
-                    ? "Search results across all categories"
-                    : selectedCategory === "all"
-                    ? "All categories"
-                    : selectedCategory}
+                  : categorySelection.join(" / ") || "Search results"}
               </p>
             </div>
           ) : null}
@@ -569,9 +415,9 @@ export function ProductsPage({ initialProducts }: ProductsPageProps) {
             <div className="mb-6 flex justify-start">
               <Button
                 variant="secondary"
-                onClick={showAllProducts}
+                onClick={returnToCategories}
               >
-                Show All Products
+                Back to Categories
               </Button>
             </div>
           ) : null}
@@ -607,7 +453,6 @@ export function ProductsPage({ initialProducts }: ProductsPageProps) {
                   onClick={() => goToPage(safePage - 1)}
                   disabled={safePage === 1}
                 >
-                  {/* <ChevronLeft className="h-4 w-4" /> */}
                   {"Previous"}
                 </Button>
 
@@ -619,7 +464,6 @@ export function ProductsPage({ initialProducts }: ProductsPageProps) {
                   onClick={() => goToPage(safePage + 1)}
                   disabled={safePage === totalPages}
                 >
-                  {/* <ChevronRight className="h-4 w-4" /> */}
                   {"Next"}
                 </Button>
 
@@ -633,19 +477,15 @@ export function ProductsPage({ initialProducts }: ProductsPageProps) {
             </div>
           ) : null}
         </>
-      )}
+      ))}
 
-      {!isLoading && filteredProducts.length === 0 ? (
+      {showProducts && !isLoading && filteredProducts.length === 0 ? (
         <div className="glass-panel mt-8 rounded-[2rem] border border-white/60 p-8 text-center">
-          <p className="text-xl font-semibold text-slate-950">No products matched your search.</p>
-          <p className="mt-2 text-sm text-slate-600">
-            Try another search term or category filter, and make sure your Google Sheet contains valid product rows.
+          <p className="text-lg font-semibold text-slate-950">
+            {categoryDepth > 0 && !hasActiveSearch
+              ? "No products in this category yet."
+              : "No products found."}
           </p>
-          <div className="mt-6">
-            <Link href="/">
-              <Button variant="secondary">Back Home</Button>
-            </Link>
-          </div>
         </div>
       ) : null}
     </main>

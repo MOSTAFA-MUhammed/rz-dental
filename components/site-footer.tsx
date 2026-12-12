@@ -60,7 +60,7 @@ export function SiteFooter() {
         </div>
       </div>
       <div className="text-center mb-2">
-          <p className="font-semibold text-[#24190e]">Powered by Mostafa</p>
+          <p className="font-semibold text-[#24190e]">Powered by Mostafa Abdelzaher</p>
       </div>
     </footer>
   );
