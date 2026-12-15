@@ -20,6 +20,15 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## رفع صور المنتجات من Google Sheets
+
+1. افتح شيت المنتجات ثم **Extensions → Apps Script**. الصق محتوى [product-images.gs](google-apps-script/product-images.gs) واحفظه. لو عندك دالة `onOpen` موجودة بالفعل، احتفظ بها وأضف داخلها الاستدعاء `rzAddProductImagesMenu_();`، واحذف تعريف `onOpen` من النسخة الجديدة قبل اللصق.
+2. في **Apps Script → Project Settings → Script properties**، أضف `CLOUDINARY_API_KEY` و`CLOUDINARY_API_SECRET` من صفحة **API Keys** في Cloudinary. لو بتستخدم حساب Cloudinary مختلف، أضف كمان `CLOUDINARY_CLOUD_NAME`. بيانات Cloudinary بتتحفظ في إعدادات مشروع السكربت، ومحررو الشيت عندهم صلاحية تعديل المشروع المرتبط به.
+3. اعمل Refresh للشيت وافتح **📷 صور المنتجات → رفع صورة**. وافق على صلاحيات Google أول مرة. اختار صف المنتج واسحب ملف الصورة، أو اختاره من الجهاز، أو الصق الصورة أو رابطها المباشر داخل اللوحة. الحد الأقصى للملف المرفوع من الجهاز 8 ميجابايت.
+4. السكربت يكتب الرابط في عمود `image` وينقل التحديد لأول منتج بعده من غير صورة في نفس التاب. لو فيه صورة بالفعل، اللوحة هتطلب تأكيد الاستبدال. الموقع بيقرأ تحديثات الشيت على دورة تحديث مدتها خمس دقائق تقريبًا.
+
+لو المنتج مكرر في `Sheet1` وتاب الفئة بنفس المعرّف والاسم والمقاس، ارفع الصورة من تاب الفئة لأن الموقع بيعرض نسخة المنتج منه.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

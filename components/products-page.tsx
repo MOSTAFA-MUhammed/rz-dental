@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/button";
@@ -81,11 +81,15 @@ function matchesSearch(product: Product, query: string) {
     .includes(query);
 }
 
+function updateProductsUrl(update: (params: URLSearchParams) => void) {
+  const url = new URL(window.location.href);
+  update(url.searchParams);
+  window.history.replaceState(null, "", url);
+}
+
 export function ProductsPage({ categoryPaths, initialProducts }: ProductsPageProps) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const [query, setQuery] = useState("");
-  const [categorySelection, setCategorySelection] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [isSearchMenuOpen, setIsSearchMenuOpen] = useState(false);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(0);
@@ -106,7 +110,7 @@ export function ProductsPage({ categoryPaths, initialProducts }: ProductsPagePro
 
   const clearProductTarget = () => {
     if (targetProductId) {
-      router.replace("/products", { scroll: false });
+      updateProductsUrl((params) => params.delete("product"));
     }
   };
 
@@ -115,7 +119,7 @@ export function ProductsPage({ categoryPaths, initialProducts }: ProductsPagePro
     setCurrentPage(1);
     setIsSearchMenuOpen(false);
     setActiveSuggestionIndex(0);
-    router.replace(`/products?product=${encodeURIComponent(product.id)}`, { scroll: false });
+    updateProductsUrl((params) => params.set("product", product.id));
   };
 
   const submitSearch = () => {
@@ -139,9 +143,17 @@ export function ProductsPage({ categoryPaths, initialProducts }: ProductsPagePro
     const tabNames = new Set(categoryPaths.map(([category]) => category.toLowerCase()));
     return [
       ...categoryPaths,
-      ...products.flatMap(getProductCategories).filter((path) => tabNames.has(path[0]?.toLowerCase())),
+      ...initialProducts.flatMap(getProductCategories).filter((path) => tabNames.has(path[0]?.toLowerCase())),
     ];
-  }, [categoryPaths, products]);
+  }, [categoryPaths, initialProducts]);
+
+  const categorySelection = useMemo(() => {
+    const selection = searchParams.getAll("category");
+    if (!selection.length) return selection;
+
+    const path = allCategoryPaths.find((path) => matchesCategory(path, selection));
+    return path?.slice(0, selection.length) ?? [];
+  }, [allCategoryPaths, searchParams]);
 
   const categoryOptions = new Map<string, string>();
   const categoryDepth = categorySelection.length;
@@ -153,8 +165,11 @@ export function ProductsPage({ categoryPaths, initialProducts }: ProductsPagePro
   }
 
   const selectCategory = (path: string[]) => {
-    clearProductTarget();
-    setCategorySelection(path);
+    updateProductsUrl((params) => {
+      params.delete("product");
+      params.delete("category");
+      for (const name of path) params.append("category", name);
+    });
     setIsSearchMenuOpen(false);
     setActiveSuggestionIndex(0);
     setCurrentPage(1);
