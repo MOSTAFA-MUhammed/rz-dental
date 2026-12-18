@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  --mobile-nav-height: 0px;
   --color-canvas: #f8f4ec;
   --color-surface: rgba(255, 252, 247, 0.8);
   --color-strong: #20170d;
@@ -15,6 +16,13 @@
     "Plus Jakarta Sans", "Aptos", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --font-mono:
     "Space Grotesk", "Aptos Mono", "Segoe UI", "Trebuchet MS", sans-serif;
+}
+
+@media (width < 48rem) {
+  :root {
+    --mobile-nav-height: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: var(--mobile-nav-height);
+  }
 }
 
 @theme inline {
