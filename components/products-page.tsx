@@ -93,6 +93,7 @@ export function ProductsPage({ categoryPaths, initialProducts }: ProductsPagePro
   const [currentPage, setCurrentPage] = useState(1);
   const [isSearchMenuOpen, setIsSearchMenuOpen] = useState(false);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(0);
+  const suggestionsRef = useRef<HTMLDivElement>(null);
   const targetProductId = searchParams.get("product") ?? "";
   const deferredQuery = useDeferredValue(query);
   const { isLoading, products } = useProducts(initialProducts);
@@ -184,7 +185,7 @@ export function ProductsPage({ categoryPaths, initialProducts }: ProductsPagePro
     const normalizedQuery = query.trim().toLowerCase();
 
     return normalizedQuery
-      ? categoryProducts.filter((product) => matchesSearch(product, normalizedQuery)).slice(0, 6)
+      ? categoryProducts.filter((product) => matchesSearch(product, normalizedQuery))
       : [];
   }, [categoryProducts, query]);
 
@@ -304,16 +305,13 @@ export function ProductsPage({ categoryPaths, initialProducts }: ProductsPagePro
                   return;
                 }
 
-                if (event.key === "ArrowDown") {
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                   event.preventDefault();
-                  setActiveSuggestionIndex((index) => (index + 1) % suggestedProducts.length);
-                }
-
-                if (event.key === "ArrowUp") {
-                  event.preventDefault();
-                  setActiveSuggestionIndex(
-                    (index) => (index - 1 + suggestedProducts.length) % suggestedProducts.length,
-                  );
+                  const count = suggestedProducts.length;
+                  const direction = event.key === "ArrowDown" ? 1 : -1;
+                  const next = (clampedActiveSuggestionIndex + direction + count) % count;
+                  setActiveSuggestionIndex(next);
+                  suggestionsRef.current?.children[next]?.scrollIntoView({ block: "nearest" });
                 }
               }}
               placeholder="Search by product, category, or use case"
@@ -324,14 +322,18 @@ export function ProductsPage({ categoryPaths, initialProducts }: ProductsPagePro
           {shouldShowSearchMenu ? (
             <div className="absolute left-0 right-0 top-[calc(100%+0.75rem)] z-30 overflow-hidden rounded-[1.5rem] border border-[#ead8ba] bg-[linear-gradient(180deg,#fffdf9_0%,#fff7eb_100%)] p-2 shadow-[0_24px_70px_rgba(78,52,16,0.16)]">
               {suggestedProducts.length > 0 ? (
-                <div className="space-y-1">
+                <div
+                  key={query}
+                  ref={suggestionsRef}
+                  className="max-h-[min(50dvh,26rem)] space-y-1 overflow-y-auto overscroll-contain"
+                >
                   {suggestedProducts.map((product, index) => (
                     <button
                       key={product.id}
                       type="button"
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => selectSuggestedProduct(product)}
-                      onMouseEnter={() => setActiveSuggestionIndex(index)}
+                      onMouseMove={() => setActiveSuggestionIndex(index)}
                       className={`flex w-full items-center justify-between gap-4 rounded-[1.1rem] px-4 py-3 text-left transition ${
                         clampedActiveSuggestionIndex === index
                           ? "bg-white text-slate-950 shadow-[0_10px_26px_rgba(103,72,26,0.08)]"

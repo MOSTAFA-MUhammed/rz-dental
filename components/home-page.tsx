@@ -49,20 +49,18 @@ export function HomePage({ allProducts: initialProducts }: HomePageProps) {
       return [];
     }
 
-    return allProducts
-      .filter((product) =>
-        [product.name, product.category, product.description, ...(product.brand ? [product.brand] : [])]
-          .join(" ")
-          .toLowerCase()
-          .includes(normalizedQuery),
-      )
-      .slice(0, 6);
+    return allProducts.filter((product) =>
+      [product.name, product.category, product.description, ...(product.brand ? [product.brand] : [])]
+        .join(" ")
+        .toLowerCase()
+        .includes(normalizedQuery),
+    );
   }, [allProducts, searchQuery]);
 
   return (
     <main className="flex flex-1 flex-col">
       <section className="section-shell grid flex-1 gap-10 py-14 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:py-20">
-        <Reveal className="scroll-reveal space-y-7">
+        <Reveal className="scroll-reveal relative z-20 space-y-7">
           <span className="section-tag">Dental Product WEBSITE</span>
           <div className="space-y-5">
             <h1 className="section-title max-w-2xl !text-5xl sm:!text-6xl">
@@ -90,11 +88,12 @@ export function HomePage({ allProducts: initialProducts }: HomePageProps) {
             {searchQuery.trim() ? (
               <div className="absolute left-0 right-0 top-[calc(100%+0.8rem)] z-20 overflow-hidden rounded-[1.8rem] border border-[#ead8ba] bg-[linear-gradient(180deg,#fffdf9_0%,#fff7eb_100%)] p-2 shadow-[0_24px_70px_rgba(78,52,16,0.16)]">
                 {suggestedProducts.length > 0 ? (
-                  <div className="space-y-1">
+                  <div key={searchQuery} className="max-h-[min(50dvh,26rem)] space-y-1 overflow-y-auto overscroll-contain">
                     {suggestedProducts.map((product) => (
                       <Link
                         key={product.id}
                         href={`/products?product=${encodeURIComponent(product.id)}`}
+                        prefetch={false}
                         onClick={() => setSearchQuery("")}
                         className="flex items-center justify-between gap-4 rounded-[1.2rem] px-4 py-3 transition hover:bg-white/90"
                       >
