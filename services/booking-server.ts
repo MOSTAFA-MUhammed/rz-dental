@@ -1,5 +1,6 @@
 import "server-only";
 
+import { getLivePrices } from "@/lib/products";
 import { persistBooking } from "@/lib/storage";
 import type {
   BookingPayload,
@@ -11,7 +12,7 @@ import type {
 function formatCurrency(value: number) {
   return new Intl.NumberFormat("en-EG", {
     currency: "EGP",
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
     style: "currency",
   }).format(value);
 }
@@ -204,6 +205,18 @@ export async function createBooking(payload: BookingPayload): Promise<BookingRes
       fieldErrors,
       message: "Please review the booking form and cart details.",
       ok: false,
+    };
+  }
+
+  const prices = new Map((await getLivePrices()).map((product) => [product.id, product]));
+  if (payload.items.some((item) => {
+    const current = prices.get(item.id);
+    return !current || current.price !== item.price;
+  })) {
+    return {
+      ok: false,
+      fieldErrors: {},
+      message: "Prices or availability changed. Refresh your cart and review it before submitting.",
     };
   }
 

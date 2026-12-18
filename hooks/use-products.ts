@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import type { Product } from "@/types";
+import { useLivePrices } from "@/hooks/use-live-prices";
 
 export function useProducts(initialProducts: Product[]) {
   const [isLoading, setIsLoading] = useState(true);
@@ -17,5 +18,6 @@ export function useProducts(initialProducts: Product[]) {
     return () => window.clearTimeout(timeoutId);
   }, [initialProducts]);
 
-  return { isLoading, products };
+  const liveProducts = useLivePrices(products);
+  return { isLoading, products: liveProducts };
 }

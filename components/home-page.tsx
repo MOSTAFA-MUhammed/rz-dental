@@ -7,11 +7,11 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/button";
 import { ProductCard } from "@/components/product-card";
 import { Reveal } from "@/components/reveal";
+import { useLivePrices } from "@/hooks/use-live-prices";
 import type { Product } from "@/types";
 
 type HomePageProps = {
   allProducts: Product[];
-  featuredProducts: Product[];
 };
 
 const branchMapLink = "https://maps.app.goo.gl/U93Q3zPHoL9YqJr38?g_st=ic";
@@ -37,7 +37,9 @@ const founderStoryPoints = [
   "• Focused on long-term relationships, not one-time transactions.",
 ];
 
-export function HomePage({ allProducts, featuredProducts }: HomePageProps) {
+export function HomePage({ allProducts: initialProducts }: HomePageProps) {
+  const allProducts = useLivePrices(initialProducts);
+  const featuredProducts = allProducts.slice(0, 3);
   const [searchQuery, setSearchQuery] = useState("");
 
   const suggestedProducts = useMemo(() => {

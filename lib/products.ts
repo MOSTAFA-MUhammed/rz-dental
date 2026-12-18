@@ -105,15 +105,15 @@ function parseCategoryTags(value: string | undefined) {
 
 function resolvePrice(priceValue: string, offerPriceValue: string) {
   const price = parseNumber(priceValue);
-  const discount = parseNumber(offerPriceValue);
+  const offerPrice = parseNumber(offerPriceValue);
 
-  if (!offerPriceValue.trim() || discount <= 0) {
+  if (offerPrice <= 0 || offerPrice >= price) {
     return { originalPrice: undefined, price };
   }
 
   return {
     originalPrice: price,
-    price: Math.max(0, price - discount),
+    price: offerPrice,
   };
 }
 
@@ -356,10 +356,20 @@ async function loadProductsFromExcel(): Promise<{
   return { images, products };
 }
 
-export async function getProductCatalog(): Promise<ProductCatalog> {
+function getSpreadsheetUrl() {
   const spreadsheetId = process.env.GOOGLE_SHEETS_PRODUCTS_ID || DEFAULT_SHEET_ID;
+  return `https://docs.google.com/spreadsheets/d/${spreadsheetId}`;
+}
+
+// Price checks must never overwrite current prices with a backup catalog.
+export async function getLivePrices() {
+  const { products } = await loadGoogleWorkbook(getSpreadsheetUrl());
+  return products.map(({ id, price, originalPrice }) => ({ id, price, originalPrice }));
+}
+
+export async function getProductCatalog(): Promise<ProductCatalog> {
   const sheetName = process.env.GOOGLE_SHEETS_PRODUCTS_SHEET || DEFAULT_SHEET_NAME;
-  const spreadsheetUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}`;
+  const spreadsheetUrl = getSpreadsheetUrl();
 
   try {
     return await loadGoogleWorkbook(spreadsheetUrl);
@@ -377,7 +387,7 @@ export async function getProductCatalog(): Promise<ProductCatalog> {
     const response = await fetch(
       `${spreadsheetUrl}/gviz/tq?${params}`,
       {
-        next: { revalidate: 300 },
+        cache: "no-store",
       },
     );
 
@@ -453,7 +463,7 @@ function mergeCatalogProducts(entries: ProductEntry[]) {
 
 async function loadGoogleWorkbook(spreadsheetUrl: string): Promise<ProductCatalog> {
   const response = await fetch(`${spreadsheetUrl}/export?format=xlsx`, {
-    next: { revalidate: 300 },
+    cache: "no-store",
   });
 
   if (!response.ok) {

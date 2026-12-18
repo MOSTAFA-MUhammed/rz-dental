@@ -10,6 +10,8 @@ import {
 } from "react";
 
 import { ToastProvider, useToast } from "@/components/toast-provider";
+import { usePathname } from "next/navigation";
+import { useLivePrices } from "@/hooks/use-live-prices";
 import type { CartContextValue, CartLine, Product } from "@/types";
 
 const CART_STORAGE_KEY = "rz-dental-cart";
@@ -17,7 +19,9 @@ const CART_STORAGE_KEY = "rz-dental-cart";
 const CartContext = createContext<CartContextValue | null>(null);
 
 function CartStateProvider({ children }: { children: React.ReactNode }) {
-  const [items, setItems] = useState<CartLine[]>([]);
+  const [storedItems, setItems] = useState<CartLine[]>([]);
+  const pathname = usePathname();
+  const items = useLivePrices(storedItems, pathname === "/cart" && storedItems.length > 0, true);
   const [isReady, setIsReady] = useState(false);
   const { notify } = useToast();
 
@@ -52,7 +56,7 @@ function CartStateProvider({ children }: { children: React.ReactNode }) {
           if (existingItem) {
             return current.map((item) =>
               item.id === product.id
-                ? { ...item, quantity: item.quantity + 1 }
+                ? { ...product, quantity: item.quantity + 1 }
                 : item,
             );
           }
