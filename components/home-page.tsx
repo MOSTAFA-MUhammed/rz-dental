@@ -249,7 +249,8 @@ export function HomePage({ allProducts, featuredProducts }: HomePageProps) {
                 <div className="absolute inset-x-10 bottom-0 h-32 rounded-full bg-[#b88a47]/20 blur-3xl" />
                 <div className="relative aspect-[4/5] overflow-hidden rounded-[1.8rem] bg-[#f5efe4]">
                   <Image
-                    src="/founder.jpeg"
+                    // src="/founder.jpeg"
+                    src="/rz-dent-image-ceo.jpeg"
                     alt="Dr. Rami Zaazoua founder portrait"
                     fill
                     sizes="(max-width: 1024px) 100vw, 50vw"
